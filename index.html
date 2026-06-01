@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Finansial Kripto dan Saham</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Website Data Finansial Kripto & Saham</h1>
+      <p>Menampilkan harga aset kripto dan saham secara real-time menggunakan CoinGecko API dan Alpha Vantage.</p>
+    </header>
+
+    <section class="cards">
+      <div class="card">
+        <h2>Harga Kripto</h2>
+        <p class="description">Data diambil langsung dari CoinGecko.</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Aset</th>
+              <th>Harga (USD)</th>
+              <th>Perubahan 24h</th>
+              <th>Market Cap</th>
+            </tr>
+          </thead>
+          <tbody id="crypto-table-body">
+          </tbody>
+        </table>
+        <p class="update" id="crypto-update">Memuat data...</p>
+      </div>
+
+      <div class="card">
+        <h2>Harga Saham</h2>
+        <p class="description">Data diambil menggunakan Alpha Vantage. Masukkan API key dan simbol saham untuk menampilkan harga.</p>
+        <div class="stock-form">
+          <label>
+            API Key Alpha Vantage
+            <input id="alphaKey" type="text" placeholder="Masukkan API key Anda" />
+          </label>
+          <label>
+            Simbol Saham (pisahkan dengan koma untuk beberapa simbol)
+            <input id="stockSymbol" type="text" placeholder="Contoh: IBM,AAPL,MSFT" />
+          </label>
+          <button id="stockFetchButton">Ambil Harga Saham</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Simbol</th>
+              <th>Harga (USD)</th>
+              <th>Perubahan</th>
+              <th>Volume</th>
+            </tr>
+          </thead>
+          <tbody id="stock-table-body">
+          </tbody>
+        </table>
+        <p class="update" id="stock-update">Masukkan API key dan simbol untuk memuat data saham.</p>
+      </div>
+    </section>
+
+    <footer>
+      <p>Gunakan browser modern. Website ini berjalan sebagai aplikasi statis.</p>
+    </footer>
+  </div>
+
+  <script>
+    const cryptoTableBody = document.getElementById('crypto-table-body');
+    const cryptoUpdate = document.getElementById('crypto-update');
+    const alphaKeyInput = document.getElementById('alphaKey');
+    const stockSymbolInput = document.getElementById('stockSymbol');
+    const stockFetchButton = document.getElementById('stockFetchButton');
+    const stockTableBody = document.getElementById('stock-table-body');
+    const stockUpdate = document.getElementById('stock-update');
+
+    const cryptoIds = ['bitcoin', 'ethereum', 'binancecoin', 'cardano', 'solana'];
+
+    async function fetchCryptoPrices() {
+      try {
+        const ids = cryptoIds.join(',');
+        const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids}&order=market_cap_desc&per_page=10&page=1&sparkline=false&price_change_percentage=24h`;
+        const response = await fetch(url);
+        const data = await response.json();
+
+        cryptoTableBody.innerHTML = data
+          .map((coin) => {
+            const change = coin.price_change_percentage_24h?.toFixed(2) ?? '0.00';
+            const changeClass = change >= 0 ? 'positive' : 'negative';
+            return `
+              <tr>
+                <td class="asset-name">
+                  <img src="${coin.image}" alt="${coin.name}" width="24" height="24" />
+                  <span>${coin.name} (${coin.symbol.toUpperCase()})</span>
+                </td>
+                <td>$${coin.current_price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td class="${changeClass}">${change}%</td>
+                <td>$${coin.market_cap.toLocaleString('en-US')}</td>
+              </tr>
+            `;
+          })
+          .join('');
+
+        const now = new Date();
+        cryptoUpdate.textContent = `Terakhir diperbarui: ${now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+      } catch (error) {
+        cryptoUpdate.textContent = 'Gagal memuat data kripto. Coba lagi nanti.';
+        cryptoTableBody.innerHTML = '<tr><td colspan="4">Terjadi kesalahan saat mengambil data.</td></tr>';
+        console.error(error);
+      }
+    }
+
+    async function fetchStockQuote() {
+      const apiKey = alphaKeyInput.value.trim();
+      const symbols = stockSymbolInput.value
+        .split(',')
+        .map((symbol) => symbol.trim().toUpperCase())
+        .filter((symbol) => symbol.length > 0);
+
+      if (!apiKey || symbols.length === 0) {
+        stockUpdate.textContent = 'Masukkan API key dan simbol saham terlebih dahulu.';
+        stockTableBody.innerHTML = '';
+        return;
+      }
+
+      stockUpdate.textContent = 'Memuat data saham...';
+      stockTableBody.innerHTML = '';
+
+      try {
+        const rows = [];
+
+        for (const symbol of symbols) {
+          const url = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${symbol}&apikey=${apiKey}`;
+          const response = await fetch(url);
+          const data = await response.json();
+          const quote = data['Global Quote'];
+
+          if (quote && quote['05. price']) {
+            rows.push({
+              symbol,
+              price: parseFloat(quote['05. price']),
+              change: quote['10. change percent'] || '0%',
+              volume: quote['06. volume'] || '-',
+            });
+          } else {
+            rows.push({
+              symbol,
+              price: null,
+              change: 'Tidak ditemukan',
+              volume: '-',
+            });
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+        }
+
+        stockTableBody.innerHTML = rows
+          .map((stock) => {
+            const priceText = stock.price !== null ? `$${stock.price.toFixed(2)}` : '-';
+            const changeClass = stock.change.includes('-') ? 'negative' : 'positive';
+            return `
+              <tr>
+                <td>${stock.symbol}</td>
+                <td>${priceText}</td>
+                <td class="${stock.price !== null ? changeClass : ''}">${stock.change}</td>
+                <td>${stock.volume}</td>
+              </tr>
+            `;
+          })
+          .join('');
+
+        stockUpdate.textContent = `Harga saham dimuat untuk: ${symbols.join(', ')}`;
+      } catch (error) {
+        stockUpdate.textContent = 'Gagal memuat data saham. Periksa API key dan koneksi internet.';
+        stockTableBody.innerHTML = '<tr><td colspan="4">Terjadi kesalahan saat mengambil data saham.</td></tr>';
+        console.error(error);
+      }
+    }
+
+    stockFetchButton.addEventListener('click', fetchStockQuote);
+
+    fetchCryptoPrices();
+    setInterval(fetchCryptoPrices, 15000);
+  </script>
+</body>
+</html>
